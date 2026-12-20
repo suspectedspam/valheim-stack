@@ -39,7 +39,7 @@ export class ValheimStack extends cdk.Stack {
       description: 'Shared secret token validated by valheim-launcher-cdk',
     });
 
-    // 1. Security Group (L1)
+    // 1. Security Group & Elastic IP (L1)
     const sg = new ec2.CfnSecurityGroup(this, 'ValheimSecurityGroup', {
       groupName: 'valheim-sg-cdk',
       groupDescription: 'Valheim dedicated server (CDK managed)',
@@ -59,6 +59,11 @@ export class ValheimStack extends cdk.Stack {
           cidrIp: '0.0.0.0/0',
         },
       ],
+    });
+
+    const eip = new ec2.CfnEIP(this, 'ValheimEip', {
+      domain: 'vpc',
+      tags: [{ key: 'Name', value: 'valheim-eip-cdk' }],
     });
 
     // 2. EC2 Runtime Role (L2 IAM) + Instance Profile (L1)
@@ -111,6 +116,13 @@ export class ValheimStack extends cdk.Stack {
         },
       })
     );
+    ec2Role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: 'ValheimAssociateEip',
+        actions: ['ec2:AssociateAddress'],
+        resources: ['*'],
+      })
+    );
 
     const instanceProfile = new iam.CfnInstanceProfile(this, 'ValheimInstanceProfile', {
       instanceProfileName: 'valheim-ec2-profile-cdk',
@@ -125,6 +137,7 @@ export class ValheimStack extends cdk.Stack {
       .replace(/__SERVER_NAME__/g, config.serverName)
       .replace(/__WORLD_NAME__/g, config.worldName)
       .replace(/__DUCK_SUBDOMAIN__/g, config.duckSubdomain ?? '')
+      .replace(/__EIP_ALLOC_ID__/g, eip.attrAllocationId)
       .replace(/__GRACE_MINUTES__/g, String(config.graceMinutes ?? 5))
       .replace(/__IDLE_MINUTES__/g, String(config.idleMinutes ?? 5));
 
@@ -135,7 +148,7 @@ export class ValheimStack extends cdk.Stack {
         instanceType: config.instanceType,
         securityGroupIds: [sg.attrGroupId],
         iamInstanceProfile: { arn: instanceProfile.attrArn },
-        userData: Buffer.from(userDataRaw, 'utf8').toString('base64'),
+        userData: cdk.Fn.base64(userDataRaw),
         instanceInitiatedShutdownBehavior: 'terminate',
         tagSpecifications: [
           {
@@ -238,6 +251,9 @@ export class ValheimStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, 'LaunchTemplateId', {
       value: launchTemplate.ref,
+    });
+    new cdk.CfnOutput(this, 'StaticIp', {
+      value: eip.ref,
     });
   }
 }

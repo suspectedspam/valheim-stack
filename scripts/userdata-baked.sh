@@ -7,9 +7,18 @@ BUCKET="__BUCKET__"
 SERVER_NAME="__SERVER_NAME__"
 WORLD_NAME="__WORLD_NAME__"
 DUCK_SUBDOMAIN="__DUCK_SUBDOMAIN__"
+EIP_ALLOC_ID="__EIP_ALLOC_ID__"
 GRACE_MINUTES="__GRACE_MINUTES__"
 IDLE_MINUTES="__IDLE_MINUTES__"
 TOTAL_IDLE=$((GRACE_MINUTES + IDLE_MINUTES))
+
+# 0. Associate static Elastic IP immediately on boot
+if [ -n "$EIP_ALLOC_ID" ]; then
+  IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+  INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+  aws ec2 associate-address --region "$REGION" --instance-id "$INSTANCE_ID" --allocation-id "$EIP_ALLOC_ID"
+  sleep 2
+fi
 
 # 1. Fetch secrets from SSM
 PASSWORD=$(aws ssm get-parameter --region "$REGION" --name "/valheim/password" --with-decryption --query "Parameter.Value" --output text)
@@ -134,7 +143,7 @@ WEBHOOK=\$(aws ssm get-parameter --region "${REGION}" --name "/valheim/discord_w
 START_URL=\$(aws ssm get-parameter --region "${REGION}" --name "/valheim/start_url" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
 if [ -n "\$WEBHOOK" ]; then
   curl -s -H "Content-Type: application/json" \
-    -d "{\"flags\": 4, \"content\": \"🔴 **Valheim Server Offline**\nWorld saved to S3.\n⚡ [Start Server](\${START_URL})\"}" \
+    -d "{\"flags\": 4, \"content\": \"⛔ **Valheim Server Offline**\nWorld saved to S3.\n▶️ [Start Server](\${START_URL})\"}" \
     "\$WEBHOOK"
 fi
 SHUTDOWN
@@ -183,6 +192,6 @@ fi
 
 if [ -n "$WEBHOOK" ]; then
   curl -s -H "Content-Type: application/json" \
-    -d "{\"flags\": 4, \"content\": \"🟢 **Valheim Server Online!**\nConnect via Valheim:\n\n${CONNECT_LINE} • Auto-shuts down after ${TOTAL_IDLE} min idle)*\n🛑 [Stop Server](${STOP_URL})\"}" \
+    -d "{\"flags\": 4, \"content\": \"⚔️ **Valheim Server Online!**\nConnect via Valheim:\n\n${CONNECT_LINE} • Auto-shuts down after ${TOTAL_IDLE} min idle)*\n🛑 [Stop Server](${STOP_URL})\"}" \
     "$WEBHOOK"
 fi
