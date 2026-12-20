@@ -1,0 +1,9 @@
+{
+  "vpcId": "vpc-xxxxxxxxxxxxxxxxx",
+  "amiId": "ami-xxxxxxxxxxxxxxxxx",
+  "instanceType": "t3a.large",
+  "savesBucket": "my-valheim-saves-bucket",
+  "serverName": "MyValheimServer",
+  "worldName": "Valhalla",
+  "duckSubdomain": ""
+}
