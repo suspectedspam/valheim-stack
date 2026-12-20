@@ -16,6 +16,8 @@ interface ValheimConfig {
   serverName: string;
   worldName: string;
   duckSubdomain?: string;
+  graceMinutes?: number;
+  idleMinutes?: number;
 }
 
 export class ValheimStack extends cdk.Stack {
@@ -122,7 +124,9 @@ export class ValheimStack extends cdk.Stack {
       .replace(/__BUCKET__/g, config.savesBucket)
       .replace(/__SERVER_NAME__/g, config.serverName)
       .replace(/__WORLD_NAME__/g, config.worldName)
-      .replace(/__DUCK_SUBDOMAIN__/g, config.duckSubdomain ?? '');
+      .replace(/__DUCK_SUBDOMAIN__/g, config.duckSubdomain ?? '')
+      .replace(/__GRACE_MINUTES__/g, String(config.graceMinutes ?? 5))
+      .replace(/__IDLE_MINUTES__/g, String(config.idleMinutes ?? 5));
 
     const launchTemplate = new ec2.CfnLaunchTemplate(this, 'ValheimLaunchTemplate', {
       launchTemplateName: 'valheim-lt-cdk',

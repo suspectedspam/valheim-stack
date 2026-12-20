@@ -5,5 +5,7 @@
   "savesBucket": "my-valheim-saves-bucket",
   "serverName": "MyValheimServer",
   "worldName": "Valhalla",
-  "duckSubdomain": ""
+  "duckSubdomain": "",
+  "graceMinutes": 5,
+  "idleMinutes": 5
 }
