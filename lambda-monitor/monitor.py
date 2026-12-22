@@ -1,0 +1,98 @@
+import json
+import os
+import urllib.request
+from datetime import datetime, timezone
+
+import boto3
+from botocore.exceptions import ClientError
+
+REGION = os.environ.get("AWS_REGION", "us-west-2")
+TOPIC_ARN = os.environ["TOPIC_ARN"]
+WEBHOOK_PARAM = os.environ["WEBHOOK_PARAM"]
+WINDOW = int(os.environ.get("WINDOW_MIN", "15")) * 60
+LIMITS = {
+    "prod": int(os.environ.get("PROD_LIMIT_MIN", "360")) * 60,
+    "gamma": int(os.environ.get("GAMMA_LIMIT_MIN", "45")) * 60,
+}
+GAMMA_STACK = "ValheimGammaStack"
+GAMMA_STACK_LIMIT = int(os.environ.get("GAMMA_STACK_LIMIT_MIN", "60")) * 60
+
+ec2 = boto3.client("ec2", region_name=REGION)
+cfn = boto3.client("cloudformation", region_name=REGION)
+sns = boto3.client("sns", region_name=REGION)
+ssm = boto3.client("ssm", region_name=REGION)
+
+
+def crossed(age, limit):
+    # True only in the first window after the limit, so each problem alerts once.
+    return limit <= age < limit + WINDOW
+
+
+def notify(subject, msg):
+    sns.publish(TopicArn=TOPIC_ARN, Subject=subject[:100], Message=msg)
+    try:
+        url = ssm.get_parameter(Name=WEBHOOK_PARAM, WithDecryption=True)["Parameter"]["Value"]
+        body = json.dumps({"content": f"⚠️ **{subject}**\n{msg}", "flags": 4}).encode()
+        req = urllib.request.Request(url, data=body, method="POST", headers={
+            "Content-Type": "application/json",
+            "User-Agent": "valheim-monitor/1.0",
+        })
+        urllib.request.urlopen(req, timeout=10).read()
+    except Exception as e:
+        print(f"DISCORD_FAILED {type(e).__name__}: {e}")
+
+
+def handler(event, context):
+    now = datetime.now(timezone.utc)
+    alerts = []
+
+    if isinstance(event, dict) and event.get("test"):
+        alerts.append(("Valheim monitor test", "If you can read this, email and Discord alerts work."))
+
+    pages = ec2.get_paginator("describe_instances").paginate(Filters=[
+        {"Name": "tag:Project", "Values": ["valheim"]},
+        {"Name": "instance-state-name", "Values": ["pending", "running"]},
+    ])
+    for page in pages:
+        for r in page["Reservations"]:
+            for i in r["Instances"]:
+                tags = {t["Key"]: t["Value"] for t in i.get("Tags", [])}
+                stage = tags.get("Stage", "unknown")
+                limit = LIMITS.get(stage, LIMITS["gamma"])
+                age = (now - i["LaunchTime"]).total_seconds()
+                if crossed(age, limit):
+                    alerts.append((
+                        f"Valheim {stage} server up {int(age // 60)} min",
+                        f"{tags.get('Name', '?')} ({i['InstanceId']}) launched "
+                        f"{i['LaunchTime']:%Y-%m-%d %H:%M} UTC. Limit is {limit // 60} min.",
+                    ))
+
+    gamma_exists = True
+    try:
+        stack = cfn.describe_stacks(StackName=GAMMA_STACK)["Stacks"][0]
+        age = (now - stack["CreationTime"]).total_seconds()
+        if crossed(age, GAMMA_STACK_LIMIT):
+            alerts.append((
+                f"Valheim Gamma stack up {int(age // 60)} min",
+                f"{GAMMA_STACK} is {stack['StackStatus']}, created "
+                f"{stack['CreationTime']:%Y-%m-%d %H:%M} UTC. Destroy it: npx cdk destroy {GAMMA_STACK}",
+            ))
+    except ClientError as e:
+        if "does not exist" not in str(e):
+            raise
+        gamma_exists = False
+
+    # A leftover Gamma EIP alerts once an hour until it is released.
+    if not gamma_exists and now.minute < 15:
+        addrs = ec2.describe_addresses(Filters=[{"Name": "tag:Stage", "Values": ["gamma"]}])["Addresses"]
+        ips = [a["PublicIp"] for a in addrs]
+        if ips:
+            alerts.append((
+                "Leftover Valheim Gamma Elastic IP",
+                f"{', '.join(ips)} has no Gamma stack and is billed hourly until released.",
+            ))
+
+    for subject, msg in alerts:
+        print(f"ALERT {subject}")
+        notify(subject, msg)
+    return {"alerts": len(alerts)}
