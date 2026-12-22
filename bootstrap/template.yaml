@@ -723,7 +723,6 @@ Resources:
         - Ref: ValheimCfnLambdaLogsPolicy
         - Ref: ValheimCfnMonitorPolicy
         - arn:aws:iam::034362040529:policy/ValheimImageBuilderCdkPolicy
-        - arn:aws:iam::034362040529:policy/ValheimCdkExecPolicy
       RoleName:
         Fn::Sub: cdk-${Qualifier}-cfn-exec-role-${AWS::AccountId}-${AWS::Region}
       PermissionsBoundary:
