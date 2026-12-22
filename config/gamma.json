@@ -12,5 +12,7 @@
   "idleMinutes": 2,
   "useEip": true,
   "useSpot": false,
-  "ssmPrefix": "/valheim/gamma"
+  "ssmPrefix": "/valheim/gamma",
+  "maxRuntimeMinutes": 60,
+  "stackTtlMinutes": 120
 }

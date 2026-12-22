@@ -42,13 +42,7 @@ def notify(subject, msg):
         print(f"DISCORD_FAILED {type(e).__name__}: {e}")
 
 
-def handler(event, context):
-    now = datetime.now(timezone.utc)
-    alerts = []
-
-    if isinstance(event, dict) and event.get("test"):
-        alerts.append(("Valheim monitor test", "If you can read this, email and Discord alerts work."))
-
+def check_servers(now, alerts):
     pages = ec2.get_paginator("describe_instances").paginate(Filters=[
         {"Name": "tag:Project", "Values": ["valheim"]},
         {"Name": "instance-state-name", "Values": ["pending", "running"]},
@@ -67,6 +61,44 @@ def handler(event, context):
                         f"{i['LaunchTime']:%Y-%m-%d %H:%M} UTC. Limit is {limit // 60} min.",
                     ))
 
+
+def sweep_expired(now, alerts):
+    # Delete non-prod valheim stacks whose expires-at tag has passed.
+    for page in cfn.get_paginator("describe_stacks").paginate():
+        for s in page["Stacks"]:
+            tags = {t["Key"]: t["Value"] for t in s.get("Tags", [])}
+            exp, stage = tags.get("expires-at"), tags.get("Stage", "")
+            if tags.get("Project") != "valheim" or not exp or not stage or stage == "prod":
+                continue
+            if s["StackStatus"] == "DELETE_IN_PROGRESS":
+                continue
+            try:
+                when = datetime.strptime(exp, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if now < when:
+                continue
+            name = s["StackName"]
+            try:
+                ids = [i["InstanceId"]
+                       for p in ec2.get_paginator("describe_instances").paginate(Filters=[
+                           {"Name": "tag:Project", "Values": ["valheim"]},
+                           {"Name": "tag:Stage", "Values": [stage]},
+                           {"Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]},
+                       ])
+                       for r in p["Reservations"] for i in r["Instances"]]
+                if ids:
+                    ec2.terminate_instances(InstanceIds=ids)
+                cfn.delete_stack(StackName=name)
+                alerts.append((
+                    f"Deleted expired stack {name}",
+                    f"expires-at {exp} UTC passed. Servers ended: {', '.join(ids) or 'none'}. Stack delete started.",
+                ))
+            except ClientError as e:
+                alerts.append((f"Could not delete expired stack {name}", f"{type(e).__name__}: {e}"))
+
+
+def check_gamma(now, alerts):
     gamma_exists = True
     try:
         stack = cfn.describe_stacks(StackName=GAMMA_STACK)["Stacks"][0]
@@ -92,6 +124,15 @@ def handler(event, context):
                 f"{', '.join(ips)} has no Gamma stack and is billed hourly until released.",
             ))
 
+
+def handler(event, context):
+    now = datetime.now(timezone.utc)
+    alerts = []
+    if isinstance(event, dict) and event.get("test"):
+        alerts.append(("Valheim monitor test", "If you can read this, email and Discord alerts work."))
+    check_servers(now, alerts)
+    sweep_expired(now, alerts)
+    check_gamma(now, alerts)
     for subject, msg in alerts:
         print(f"ALERT {subject}")
         notify(subject, msg)

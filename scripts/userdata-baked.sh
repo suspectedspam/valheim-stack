@@ -2,6 +2,9 @@
 set -euo pipefail
 exec > >(tee /var/log/valheim-setup.log) 2>&1
 
+# Hard stop: OS shutdown terminates the instance (shutdown behavior = terminate)
+shutdown -h +__MAX_RUNTIME_MIN__ "valheim max runtime" || true
+
 REGION="__REGION__"
 BUCKET="__BUCKET__"
 SAVES_PATH="__SAVES_PATH__"

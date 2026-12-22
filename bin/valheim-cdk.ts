@@ -12,6 +12,7 @@ const env = {
 };
 
 new ValheimStack(app, 'ValheimStack', {
+  terminationProtection: true,
   env,
   configPath: path.join(__dirname, '..', 'config', 'prod.json'),
 });
@@ -22,4 +23,4 @@ new ValheimStack(app, 'ValheimGammaStack', {
 });
 
 new ValheimAmiStack(app, 'ValheimAmiStack', { env });
-new ValheimMonitorStack(app, 'ValheimMonitorStack', { env });
+new ValheimMonitorStack(app, 'ValheimMonitorStack', { env, terminationProtection: true });

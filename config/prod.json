@@ -12,5 +12,6 @@
   "idleMinutes": 5,
   "useEip": true,
   "useSpot": false,
-  "ssmPrefix": "/valheim/prod"
+  "ssmPrefix": "/valheim/prod",
+  "maxRuntimeMinutes": 720
 }

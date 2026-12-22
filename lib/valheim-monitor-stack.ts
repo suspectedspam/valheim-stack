@@ -45,9 +45,20 @@ export class ValheimMonitorStack extends cdk.Stack {
       resources: ['*'],
     }));
     role.addToPolicy(new iam.PolicyStatement({
-      sid: 'ReadGammaStack',
+      sid: 'ListStacks',
       actions: ['cloudformation:DescribeStacks'],
+      resources: ['*'],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'DeleteExpiredGammaStack',
+      actions: ['cloudformation:DeleteStack'],
       resources: [`arn:aws:cloudformation:${this.region}:${this.account}:stack/ValheimGammaStack/*`],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'TerminateGammaServers',
+      actions: ['ec2:TerminateInstances'],
+      resources: [`arn:aws:ec2:${this.region}:${this.account}:instance/*`],
+      conditions: { StringEquals: { 'ec2:ResourceTag/Stage': 'gamma' } },
     }));
     role.addToPolicy(new iam.PolicyStatement({
       sid: 'ReadWebhook',
