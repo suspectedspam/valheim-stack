@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
 import { ValheimStack } from '../lib/valheim-stack';
 import { ValheimAmiStack } from '../lib/valheim-ami-stack';
+import { ValheimMonitorStack } from '../lib/valheim-monitor-stack';
 
 const app = new cdk.App();
 const env = {
@@ -21,3 +22,4 @@ new ValheimStack(app, 'ValheimGammaStack', {
 });
 
 new ValheimAmiStack(app, 'ValheimAmiStack', { env });
+new ValheimMonitorStack(app, 'ValheimMonitorStack', { env });

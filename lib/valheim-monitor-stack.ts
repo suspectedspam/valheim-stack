@@ -1,0 +1,104 @@
+import * as cdk from 'aws-cdk-lib';
+import { Construct } from 'constructs';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
+import * as kms from 'aws-cdk-lib/aws-kms';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
+import * as budgets from 'aws-cdk-lib/aws-budgets';
+
+const EMAIL_PARAM = '/valheim/monitor/email';
+const WEBHOOK_PARAM = '/valheim/monitor/discord_webhook';
+
+export class ValheimMonitorStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+    super(scope, id, props);
+    cdk.Tags.of(this).add('Project', 'valheim');
+    cdk.Tags.of(this).add('Stage', 'monitor');
+
+    const email = ssm.StringParameter.valueForStringParameter(this, EMAIL_PARAM);
+
+    const topic = new sns.Topic(this, 'AlertsTopic', {
+      topicName: 'valheim-alerts',
+      masterKey: kms.Alias.fromAliasName(this, 'SnsAwsKey', 'alias/aws/sns'),
+    });
+    topic.addSubscription(new subs.EmailSubscription(email));
+
+    const logGroup = new logs.LogGroup(this, 'MonitorLogGroup', {
+      logGroupName: '/aws/lambda/valheim-monitor',
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const role = new iam.Role(this, 'MonitorRole', {
+      roleName: 'valheim-monitor-role',
+      assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+    });
+    logGroup.grantWrite(role);
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'DescribeServersAndEips',
+      actions: ['ec2:DescribeInstances', 'ec2:DescribeAddresses'],
+      resources: ['*'],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'ReadGammaStack',
+      actions: ['cloudformation:DescribeStacks'],
+      resources: [`arn:aws:cloudformation:${this.region}:${this.account}:stack/ValheimGammaStack/*`],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'ReadWebhook',
+      actions: ['ssm:GetParameter'],
+      resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter${WEBHOOK_PARAM}`],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      sid: 'DecryptViaSsm',
+      actions: ['kms:Decrypt'],
+      resources: [`arn:aws:kms:${this.region}:${this.account}:key/*`],
+      conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } },
+    }));
+
+    const fn = new lambda.Function(this, 'MonitorFunction', {
+      functionName: 'valheim-monitor',
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: 'monitor.handler',
+      code: lambda.Code.fromAsset('lambda-monitor'),
+      timeout: cdk.Duration.seconds(30),
+      memorySize: 128,
+      role,
+      logGroup,
+      environment: {
+        TOPIC_ARN: topic.topicArn,
+        WEBHOOK_PARAM,
+        PROD_LIMIT_MIN: '360',
+        GAMMA_LIMIT_MIN: '45',
+        GAMMA_STACK_LIMIT_MIN: '60',
+        WINDOW_MIN: '15',
+      },
+    });
+    topic.grantPublish(fn);
+
+    new events.Rule(this, 'MonitorSchedule', {
+      ruleName: 'valheim-monitor-every-15m',
+      schedule: events.Schedule.rate(cdk.Duration.minutes(15)),
+      targets: [new targets.LambdaFunction(fn, { retryAttempts: 2 })],
+    });
+
+    const subscribers = [{ subscriptionType: 'EMAIL', address: email }];
+    new budgets.CfnBudget(this, 'MonthlyBudget', {
+      budget: {
+        budgetName: 'valheim-monthly',
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: 10, unit: 'USD' },
+      },
+      notificationsWithSubscribers: [
+        { notification: { notificationType: 'ACTUAL', comparisonOperator: 'GREATER_THAN', threshold: 80, thresholdType: 'PERCENTAGE' }, subscribers },
+        { notification: { notificationType: 'FORECASTED', comparisonOperator: 'GREATER_THAN', threshold: 100, thresholdType: 'PERCENTAGE' }, subscribers },
+      ],
+    });
+  }
+}
