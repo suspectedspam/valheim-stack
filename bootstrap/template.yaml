@@ -865,12 +865,15 @@ Resources:
               - logs:DeleteLogGroup
               - logs:PutRetentionPolicy
               - logs:DeleteRetentionPolicy
-              - logs:DescribeLogGroups
             Resource:
               - arn:aws:lambda:us-west-2:034362040529:function:valheim-*
               - arn:aws:lambda:us-west-2:034362040529:function:Valheim*
               - arn:aws:logs:us-west-2:034362040529:log-group:/aws/lambda/valheim-*
               - arn:aws:logs:us-west-2:034362040529:log-group:/aws/lambda/Valheim*
+          - Sid: DescribeLogGroups
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: arn:aws:logs:us-west-2:034362040529:log-group:*
           - Sid: LogGroupTagging
             Effect: Allow
             Action:
