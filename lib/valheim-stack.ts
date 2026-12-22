@@ -8,41 +8,51 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3Assets from 'aws-cdk-lib/aws-s3-assets';
 
-interface ValheimConfig {
+export interface ValheimConfig {
+  stage: string;
   vpcId: string;
   amiId: string;
   instanceType: string;
   savesBucket: string;
+  savesPrefix?: string;
   serverName: string;
   worldName: string;
   duckSubdomain?: string;
   graceMinutes?: number;
   idleMinutes?: number;
+  useEip: boolean;
+  useSpot: boolean;
+  ssmPrefix: string;
+}
+
+export interface ValheimStackProps extends cdk.StackProps {
+  configPath: string;
 }
 
 export class ValheimStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props: ValheimStackProps) {
     super(scope, id, props);
 
-    const configPath = path.join(__dirname, '..', 'config.local.json');
-    if (!fs.existsSync(configPath)) {
-      throw new Error('Missing config.local.json. Copy config.example.json to config.local.json and fill in your values.');
+    if (!fs.existsSync(props.configPath)) {
+      throw new Error(`Missing config file: ${props.configPath}`);
     }
-    const config: ValheimConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const config: ValheimConfig = JSON.parse(fs.readFileSync(props.configPath, 'utf8'));
+
+    const isProd = config.stage === 'prod';
+    const nameSuffix = isProd ? '' : `-${config.stage}`;
+    const instanceNameTag = isProd ? 'valheim-server' : `valheim-server-${config.stage}`;
+    const savesPath = config.savesPrefix ? `valheim-saves-${config.savesPrefix}` : 'valheim-saves';
 
     const account = this.account;
     const region = this.region;
 
-    const launchTokenParam = new cdk.CfnParameter(this, 'LaunchToken', {
-      type: 'String',
-      noEcho: true,
-      description: 'Shared secret token validated by valheim-launcher-cdk',
-    });
+    cdk.Tags.of(this).add('Project', 'valheim');
+    cdk.Tags.of(this).add('Stage', config.stage);
 
-    // 1. Security Group & Elastic IP (L1)
+    // 1. Security Group & Optional Elastic IP (L1)
     const sg = new ec2.CfnSecurityGroup(this, 'ValheimSecurityGroup', {
-      groupName: 'valheim-sg-cdk',
-      groupDescription: 'Valheim dedicated server (CDK managed)',
+      groupName: `valheim-sg${nameSuffix}-cdk`,
+      groupDescription: isProd ? 'Valheim dedicated server (CDK managed)' : `Valheim dedicated server (${config.stage}, CDK managed)`,
       vpcId: config.vpcId,
       securityGroupIngress: [
         {
@@ -61,14 +71,17 @@ export class ValheimStack extends cdk.Stack {
       ],
     });
 
-    const eip = new ec2.CfnEIP(this, 'ValheimEip', {
-      domain: 'vpc',
-      tags: [{ key: 'Name', value: 'valheim-eip-cdk' }],
-    });
+    let eip: ec2.CfnEIP | undefined;
+    if (config.useEip) {
+      eip = new ec2.CfnEIP(this, 'ValheimEip', {
+        domain: 'vpc',
+        tags: [{ key: 'Name', value: `valheim-eip${nameSuffix}-cdk` }],
+      });
+    }
 
     // 2. EC2 Runtime Role (L2 IAM) + Instance Profile (L1)
     const ec2Role = new iam.Role(this, 'ValheimEc2Role', {
-      roleName: 'valheim-ec2-role-cdk',
+      roleName: `valheim-ec2-role${nameSuffix}-cdk`,
       assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'),
@@ -86,14 +99,14 @@ export class ValheimStack extends cdk.Stack {
       new iam.PolicyStatement({
         sid: 'ValheimS3SavesObjects',
         actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
-        resources: [`arn:aws:s3:::${config.savesBucket}/*`],
+        resources: [`arn:aws:s3:::${config.savesBucket}/${savesPath}/*`],
       })
     );
     ec2Role.addToPolicy(
       new iam.PolicyStatement({
         sid: 'ValheimSsmParameters',
         actions: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:GetParametersByPath'],
-        resources: [`arn:aws:ssm:${region}:${account}:parameter/valheim/*`],
+        resources: [`arn:aws:ssm:${region}:${account}:parameter${config.ssmPrefix}/*`],
       })
     );
     ec2Role.addToPolicy(
@@ -112,20 +125,22 @@ export class ValheimStack extends cdk.Stack {
         actions: ['ec2:TerminateInstances'],
         resources: [`arn:aws:ec2:${region}:${account}:instance/*`],
         conditions: {
-          StringEquals: { 'ec2:ResourceTag/Name': 'valheim-server' },
+          StringEquals: { 'ec2:ResourceTag/Name': instanceNameTag },
         },
       })
     );
-    ec2Role.addToPolicy(
-      new iam.PolicyStatement({
-        sid: 'ValheimAssociateEip',
-        actions: ['ec2:AssociateAddress'],
-        resources: ['*'],
-      })
-    );
+    if (config.useEip) {
+      ec2Role.addToPolicy(
+        new iam.PolicyStatement({
+          sid: 'ValheimAssociateEip',
+          actions: ['ec2:AssociateAddress'],
+          resources: ['*'],
+        })
+      );
+    }
 
     const instanceProfile = new iam.CfnInstanceProfile(this, 'ValheimInstanceProfile', {
-      instanceProfileName: 'valheim-ec2-profile-cdk',
+      instanceProfileName: `valheim-ec2-profile${nameSuffix}-cdk`,
       roles: [ec2Role.roleName],
     });
 
@@ -134,15 +149,17 @@ export class ValheimStack extends cdk.Stack {
       .readFileSync(path.join(__dirname, '..', 'scripts', 'userdata-baked.sh'), 'utf8')
       .replace(/__REGION__/g, region)
       .replace(/__BUCKET__/g, config.savesBucket)
+      .replace(/__SAVES_PATH__/g, savesPath)
+      .replace(/__SSM_PREFIX__/g, config.ssmPrefix)
       .replace(/__SERVER_NAME__/g, config.serverName)
       .replace(/__WORLD_NAME__/g, config.worldName)
       .replace(/__DUCK_SUBDOMAIN__/g, config.duckSubdomain ?? '')
-      .replace(/__EIP_ALLOC_ID__/g, eip.attrAllocationId)
+      .replace(/__EIP_ALLOC_ID__/g, eip ? eip.attrAllocationId : '')
       .replace(/__GRACE_MINUTES__/g, String(config.graceMinutes ?? 5))
       .replace(/__IDLE_MINUTES__/g, String(config.idleMinutes ?? 5));
 
     const launchTemplate = new ec2.CfnLaunchTemplate(this, 'ValheimLaunchTemplate', {
-      launchTemplateName: 'valheim-lt-cdk',
+      launchTemplateName: `valheim-lt${nameSuffix}-cdk`,
       launchTemplateData: {
         imageId: config.amiId,
         instanceType: config.instanceType,
@@ -150,10 +167,15 @@ export class ValheimStack extends cdk.Stack {
         iamInstanceProfile: { arn: instanceProfile.attrArn },
         userData: cdk.Fn.base64(userDataRaw),
         instanceInitiatedShutdownBehavior: 'terminate',
+        ...(config.useSpot ? { instanceMarketOptions: { marketType: 'spot' } } : {}),
         tagSpecifications: [
           {
             resourceType: 'instance',
-            tags: [{ key: 'Name', value: 'valheim-server' }],
+            tags: [
+              { key: 'Name', value: instanceNameTag },
+              { key: 'Project', value: 'valheim' },
+              { key: 'Stage', value: config.stage },
+            ],
           },
         ],
       },
@@ -161,7 +183,7 @@ export class ValheimStack extends cdk.Stack {
 
     // 4. Lambda Execution Role (L2 IAM)
     const lambdaRole = new iam.Role(this, 'ValheimLambdaRole', {
-      roleName: 'valheim-lambda-role-cdk',
+      roleName: `valheim-lambda-role${nameSuffix}-cdk`,
       assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
@@ -181,7 +203,7 @@ export class ValheimStack extends cdk.Stack {
         actions: ['ec2:TerminateInstances'],
         resources: [`arn:aws:ec2:${region}:${account}:instance/*`],
         conditions: {
-          StringEquals: { 'ec2:ResourceTag/Name': 'valheim-server' },
+          StringEquals: { 'ec2:ResourceTag/Name': instanceNameTag },
         },
       })
     );
@@ -195,13 +217,30 @@ export class ValheimStack extends cdk.Stack {
         },
       })
     );
+    lambdaRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: 'ValheimLambdaReadLaunchToken',
+        actions: ['ssm:GetParameter'],
+        resources: [`arn:aws:ssm:${region}:${account}:parameter${config.ssmPrefix}/launch_token`],
+      })
+    );
+    lambdaRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: 'ValheimLambdaKmsDecrypt',
+        actions: ['kms:Decrypt'],
+        resources: [`arn:aws:kms:${region}:${account}:key/*`],
+        conditions: {
+          StringEquals: { 'kms:ViaService': `ssm.${region}.amazonaws.com` },
+        },
+      })
+    );
 
     // 5. Lambda Log Group, Function, & Function URL (L1)
-    const functionName = 'valheim-launcher-cdk';
+    const functionName = `valheim-launcher${nameSuffix}-cdk`;
 
     const logGroup = new logs.CfnLogGroup(this, 'ValheimLambdaLogGroup', {
       logGroupName: `/aws/lambda/${functionName}`,
-      retentionInDays: 14,
+      retentionInDays: isProd ? 14 : 3,
     });
 
     const lambdaAsset = new s3Assets.Asset(this, 'ValheimLambdaAsset', {
@@ -220,8 +259,9 @@ export class ValheimStack extends cdk.Stack {
       },
       environment: {
         variables: {
-          LAUNCH_TOKEN: launchTokenParam.valueAsString,
           LAUNCH_TEMPLATE_NAME: launchTemplate.launchTemplateName!,
+          INSTANCE_NAME_TAG: instanceNameTag,
+          LAUNCH_TOKEN_PARAM: `${config.ssmPrefix}/launch_token`,
         },
       },
     });
@@ -252,8 +292,10 @@ export class ValheimStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'LaunchTemplateId', {
       value: launchTemplate.ref,
     });
-    new cdk.CfnOutput(this, 'StaticIp', {
-      value: eip.ref,
-    });
+    if (eip) {
+      new cdk.CfnOutput(this, 'StaticIp', {
+        value: eip.ref,
+      });
+    }
   }
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
 import { ValheimStack } from '../lib/valheim-stack';
 import { ValheimAmiStack } from '../lib/valheim-ami-stack';
@@ -9,5 +10,14 @@ const env = {
   region: process.env.CDK_DEFAULT_REGION,
 };
 
-new ValheimStack(app, 'ValheimStack', { env });
+new ValheimStack(app, 'ValheimStack', {
+  env,
+  configPath: path.join(__dirname, '..', 'config', 'prod.json'),
+});
+
+new ValheimStack(app, 'ValheimGammaStack', {
+  env,
+  configPath: path.join(__dirname, '..', 'config', 'gamma.json'),
+});
+
 new ValheimAmiStack(app, 'ValheimAmiStack', { env });
