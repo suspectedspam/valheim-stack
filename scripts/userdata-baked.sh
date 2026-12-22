@@ -45,54 +45,47 @@ chmod +x /usr/local/bin/valheim-s3-backup.sh
 
 cat <<'IDLE_SCRIPT' > /usr/local/bin/valheim-idle-check.py
 #!/usr/bin/env python3
-import os, socket, subprocess, urllib.request
+import os, subprocess, time, urllib.request
 
-IDLE_LIMIT_MIN = __IDLE_MINUTES__
-GRACE_PERIOD_SEC = __GRACE_MINUTES__ * 60
-STATE_FILE = "/tmp/valheim_idle_mins"
-REGION = "__REGION__"
+IDLE_LIMIT_MIN = 5
+GRACE_PERIOD_SEC = 5 * 60
+MAX_RUNTIME_SEC = 12 * 3600
+ACTIVE_PKTS_PER_MIN = 500
+STATE_FILE = "/tmp/valheim_idle_state"
+REGION = "us-west-2"
 
-with open("/proc/uptime") as f:
-    uptime = float(f.read().split()[0])
-if uptime < GRACE_PERIOD_SEC:
-    raise SystemExit(0)
-
-def get_player_count():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(3.0)
-    req = b"\xff\xff\xff\xffTSource Engine Query\x00"
+def log(msg):
+    subprocess.run(["logger", "-t", "valheim-idle", msg], check=False)
     try:
-        sock.sendto(req, ("127.0.0.1", 2457))
-        data, _ = sock.recvfrom(4096)
-        if len(data) >= 9 and data[4] == 0x41:
-            sock.sendto(req + data[5:9], ("127.0.0.1", 2457))
-            data, _ = sock.recvfrom(4096)
-        if len(data) > 5 and data[4] == 0x49:
-            idx = 6
-            for _ in range(4):
-                idx = data.index(b"\x00", idx) + 1
-            idx += 2
-            return data[idx]
+        with open("/dev/console", "w") as c:
+            c.write("valheim-idle: " + msg + "\n")
     except Exception:
-        return None
-    finally:
-        sock.close()
+        pass
+
+def udp_in():
+    with open("/proc/net/snmp") as f:
+        lines = f.read().splitlines()
+    for i, l in enumerate(lines):
+        if l.startswith("Udp:") and "InDatagrams" in l:
+            keys = l.split()[1:]
+            vals = lines[i + 1].split()[1:]
+            return int(vals[keys.index("InDatagrams")])
     return None
 
-players = get_player_count()
-if players is None or players > 0:
-    if os.path.exists(STATE_FILE):
-        os.remove(STATE_FILE)
-    raise SystemExit(0)
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            a, b, c = f.read().split()
+        return int(a), int(b), float(c)
+    except Exception:
+        return 0, None, None
 
-mins = 1
-if os.path.exists(STATE_FILE):
-    with open(STATE_FILE) as f:
-        mins = int(f.read().strip() or "0") + 1
-with open(STATE_FILE, "w") as f:
-    f.write(str(mins))
+def save_state(mins, count, ts):
+    with open(STATE_FILE, "w") as f:
+        f.write(f"{mins} {count if count is not None else -1} {ts}")
 
-if mins >= IDLE_LIMIT_MIN:
+def shutdown(reason):
+    log("shutting down: " + reason)
     subprocess.run(["systemctl", "stop", "valheim.service"], check=False)
     subprocess.run(["/usr/local/bin/valheim-s3-backup.sh"], check=False)
     token = urllib.request.urlopen(urllib.request.Request(
@@ -103,7 +96,37 @@ if mins >= IDLE_LIMIT_MIN:
         "http://169.254.169.254/latest/meta-data/instance-id",
         headers={"X-aws-ec2-metadata-token": token}
     )).read().decode()
-    subprocess.run(["/usr/local/bin/aws", "ec2", "terminate-instances", "--region", REGION, "--instance-ids", instance_id], check=False)
+    subprocess.run(["/usr/local/bin/aws", "ec2", "terminate-instances",
+                    "--region", REGION, "--instance-ids", instance_id], check=False)
+
+with open("/proc/uptime") as f:
+    uptime = float(f.read().split()[0])
+
+if uptime > MAX_RUNTIME_SEC:
+    shutdown("max runtime reached")
+    raise SystemExit(0)
+if uptime < GRACE_PERIOD_SEC:
+    raise SystemExit(0)
+
+now = time.time()
+count = udp_in()
+mins, last_count, last_ts = load_state()
+
+if count is None:
+    log("cannot read UDP counter, idle counter unchanged")
+    raise SystemExit(0)
+if last_count is None or last_count < 0 or count < last_count or now - last_ts > 180:
+    save_state(mins, count, now)
+    log("baseline saved, no rate this run")
+    raise SystemExit(0)
+
+rate = (count - last_count) * 60.0 / (now - last_ts)
+mins = 0 if rate >= ACTIVE_PKTS_PER_MIN else mins + 1
+save_state(mins, count, now)
+log(f"udp_in_per_min={rate:.0f} idle_mins={mins}")
+
+if mins >= IDLE_LIMIT_MIN:
+    shutdown("idle")
 IDLE_SCRIPT
 chmod +x /usr/local/bin/valheim-idle-check.py
 
