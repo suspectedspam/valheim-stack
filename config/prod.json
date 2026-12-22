@@ -1,0 +1,16 @@
+{
+  "stage": "prod",
+  "vpcId": "vpc-08129663ca12e19ba",
+  "amiId": "ami-0a24880db08deb96a",
+  "instanceType": "t3a.large",
+  "savesBucket": "valheim-saves-034362040529-us-west-2",
+  "savesPrefix": "",
+  "serverName": "MyValheimServer",
+  "worldName": "Valhalla",
+  "duckSubdomain": "valhalla-homies",
+  "graceMinutes": 5,
+  "idleMinutes": 5,
+  "useEip": true,
+  "useSpot": false,
+  "ssmPrefix": "/valheim/prod"
+}

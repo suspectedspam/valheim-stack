@@ -1,0 +1,16 @@
+{
+  "stage": "gamma",
+  "vpcId": "vpc-08129663ca12e19ba",
+  "amiId": "ami-0a24880db08deb96a",
+  "instanceType": "t3a.medium",
+  "savesBucket": "valheim-saves-034362040529-us-west-2",
+  "savesPrefix": "gamma",
+  "serverName": "ValheimGammaTest",
+  "worldName": "ValhallaGamma",
+  "duckSubdomain": "",
+  "graceMinutes": 3,
+  "idleMinutes": 2,
+  "useEip": true,
+  "useSpot": false,
+  "ssmPrefix": "/valheim/gamma"
+}

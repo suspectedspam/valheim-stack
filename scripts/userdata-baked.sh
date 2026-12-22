@@ -4,6 +4,8 @@ exec > >(tee /var/log/valheim-setup.log) 2>&1
 
 REGION="__REGION__"
 BUCKET="__BUCKET__"
+SAVES_PATH="__SAVES_PATH__"
+SSM_PREFIX="__SSM_PREFIX__"
 SERVER_NAME="__SERVER_NAME__"
 WORLD_NAME="__WORLD_NAME__"
 DUCK_SUBDOMAIN="__DUCK_SUBDOMAIN__"
@@ -12,7 +14,7 @@ GRACE_MINUTES="__GRACE_MINUTES__"
 IDLE_MINUTES="__IDLE_MINUTES__"
 TOTAL_IDLE=$((GRACE_MINUTES + IDLE_MINUTES))
 
-# 0. Associate static Elastic IP immediately on boot
+# 0. Associate static Elastic IP immediately on boot (if configured)
 if [ -n "$EIP_ALLOC_ID" ]; then
   IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
   INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
@@ -21,76 +23,69 @@ if [ -n "$EIP_ALLOC_ID" ]; then
 fi
 
 # 1. Fetch secrets from SSM
-PASSWORD=$(aws ssm get-parameter --region "$REGION" --name "/valheim/password" --with-decryption --query "Parameter.Value" --output text)
-WEBHOOK=$(aws ssm get-parameter --region "$REGION" --name "/valheim/discord_webhook" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
-START_URL=$(aws ssm get-parameter --region "$REGION" --name "/valheim/start_url" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
+PASSWORD=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/password" --with-decryption --query "Parameter.Value" --output text)
+WEBHOOK=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/discord_webhook" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
+START_URL=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/start_url" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
 
 # 2. Quick Valheim patch check (fast when already up to date)
 su - steam -c "/usr/games/steamcmd +force_install_dir /home/steam/valheim +login anonymous +app_update 896660 +quit" || true
 
 # 3. Pull latest world saves from S3
 mkdir -p /home/steam/.config/unity3d/IronGate/Valheim/worlds_local
-aws s3 sync "s3://${BUCKET}/valheim-saves/" /home/steam/.config/unity3d/IronGate/Valheim/worlds_local/ --only-show-errors || true
+aws s3 sync "s3://${BUCKET}/${SAVES_PATH}/" /home/steam/.config/unity3d/IronGate/Valheim/worlds_local/ --only-show-errors || true
 chown -R steam:steam /home/steam/.config
 
 # 4. Write S3 backup script & idle-check script (managed by CDK, not baked in AMI)
 cat <<'BACKUP_SCRIPT' > /usr/local/bin/valheim-s3-backup.sh
 #!/bin/bash
 set -euo pipefail
-aws s3 sync /home/steam/.config/unity3d/IronGate/Valheim/worlds_local/ "s3://__BUCKET__/valheim-saves/" --only-show-errors
+aws s3 sync /home/steam/.config/unity3d/IronGate/Valheim/worlds_local/ "s3://__BUCKET__/__SAVES_PATH__/" --only-show-errors
 BACKUP_SCRIPT
 chmod +x /usr/local/bin/valheim-s3-backup.sh
 
 cat <<'IDLE_SCRIPT' > /usr/local/bin/valheim-idle-check.py
 #!/usr/bin/env python3
-import os, socket, subprocess, urllib.request
+import os, subprocess, time, urllib.request
 
-IDLE_LIMIT_MIN = __IDLE_MINUTES__
-GRACE_PERIOD_SEC = __GRACE_MINUTES__ * 60
-STATE_FILE = "/tmp/valheim_idle_mins"
-REGION = "__REGION__"
+IDLE_LIMIT_MIN = 5
+GRACE_PERIOD_SEC = 5 * 60
+MAX_RUNTIME_SEC = 12 * 3600
+ACTIVE_PKTS_PER_MIN = 500
+STATE_FILE = "/tmp/valheim_idle_state"
+REGION = "us-west-2"
 
-with open("/proc/uptime") as f:
-    uptime = float(f.read().split()[0])
-if uptime < GRACE_PERIOD_SEC:
-    raise SystemExit(0)
-
-def get_player_count():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(3.0)
-    req = b"\xff\xff\xff\xffTSource Engine Query\x00"
+def log(msg):
+    subprocess.run(["logger", "-t", "valheim-idle", msg], check=False)
     try:
-        sock.sendto(req, ("127.0.0.1", 2457))
-        data, _ = sock.recvfrom(4096)
-        if len(data) >= 9 and data[4] == 0x41:
-            sock.sendto(req + data[5:9], ("127.0.0.1", 2457))
-            data, _ = sock.recvfrom(4096)
-        if len(data) > 5 and data[4] == 0x49:
-            idx = 6
-            for _ in range(4):
-                idx = data.index(b"\x00", idx) + 1
-            idx += 2
-            return data[idx]
+        with open("/dev/console", "w") as c:
+            c.write("valheim-idle: " + msg + "\n")
     except Exception:
-        return None
-    finally:
-        sock.close()
+        pass
+
+def udp_in():
+    with open("/proc/net/snmp") as f:
+        lines = f.read().splitlines()
+    for i, l in enumerate(lines):
+        if l.startswith("Udp:") and "InDatagrams" in l:
+            keys = l.split()[1:]
+            vals = lines[i + 1].split()[1:]
+            return int(vals[keys.index("InDatagrams")])
     return None
 
-players = get_player_count()
-if players is None or players > 0:
-    if os.path.exists(STATE_FILE):
-        os.remove(STATE_FILE)
-    raise SystemExit(0)
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            a, b, c = f.read().split()
+        return int(a), int(b), float(c)
+    except Exception:
+        return 0, None, None
 
-mins = 1
-if os.path.exists(STATE_FILE):
-    with open(STATE_FILE) as f:
-        mins = int(f.read().strip() or "0") + 1
-with open(STATE_FILE, "w") as f:
-    f.write(str(mins))
+def save_state(mins, count, ts):
+    with open(STATE_FILE, "w") as f:
+        f.write(f"{mins} {count if count is not None else -1} {ts}")
 
-if mins >= IDLE_LIMIT_MIN:
+def shutdown(reason):
+    log("shutting down: " + reason)
     subprocess.run(["systemctl", "stop", "valheim.service"], check=False)
     subprocess.run(["/usr/local/bin/valheim-s3-backup.sh"], check=False)
     token = urllib.request.urlopen(urllib.request.Request(
@@ -101,7 +96,37 @@ if mins >= IDLE_LIMIT_MIN:
         "http://169.254.169.254/latest/meta-data/instance-id",
         headers={"X-aws-ec2-metadata-token": token}
     )).read().decode()
-    subprocess.run(["/usr/local/bin/aws", "ec2", "terminate-instances", "--region", REGION, "--instance-ids", instance_id], check=False)
+    subprocess.run(["/usr/local/bin/aws", "ec2", "terminate-instances",
+                    "--region", REGION, "--instance-ids", instance_id], check=False)
+
+with open("/proc/uptime") as f:
+    uptime = float(f.read().split()[0])
+
+if uptime > MAX_RUNTIME_SEC:
+    shutdown("max runtime reached")
+    raise SystemExit(0)
+if uptime < GRACE_PERIOD_SEC:
+    raise SystemExit(0)
+
+now = time.time()
+count = udp_in()
+mins, last_count, last_ts = load_state()
+
+if count is None:
+    log("cannot read UDP counter, idle counter unchanged")
+    raise SystemExit(0)
+if last_count is None or last_count < 0 or count < last_count or now - last_ts > 180:
+    save_state(mins, count, now)
+    log("baseline saved, no rate this run")
+    raise SystemExit(0)
+
+rate = (count - last_count) * 60.0 / (now - last_ts)
+mins = 0 if rate >= ACTIVE_PKTS_PER_MIN else mins + 1
+save_state(mins, count, now)
+log(f"udp_in_per_min={rate:.0f} idle_mins={mins}")
+
+if mins >= IDLE_LIMIT_MIN:
+    shutdown("idle")
 IDLE_SCRIPT
 chmod +x /usr/local/bin/valheim-idle-check.py
 
@@ -139,11 +164,15 @@ chmod 644 /etc/cron.d/valheim
 # 7. Register Discord offline notification on shutdown/termination
 cat <<SHUTDOWN > /usr/local/bin/valheim-shutdown-notify.sh
 #!/bin/bash
-WEBHOOK=\$(aws ssm get-parameter --region "${REGION}" --name "/valheim/discord_webhook" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
-START_URL=\$(aws ssm get-parameter --region "${REGION}" --name "/valheim/start_url" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
+WEBHOOK=\$(aws ssm get-parameter --region "${REGION}" --name "${SSM_PREFIX}/discord_webhook" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
+START_URL=\$(aws ssm get-parameter --region "${REGION}" --name "${SSM_PREFIX}/start_url" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
 if [ -n "\$WEBHOOK" ]; then
+  START_LINE=""
+  if [ -n "\$START_URL" ]; then
+    START_LINE="\n▶️ [Start Server](\${START_URL})"
+  fi
   curl -s -H "Content-Type: application/json" \
-    -d "{\"flags\": 4, \"content\": \"⛔ **Valheim Server Offline**\nWorld saved to S3.\n▶️ [Start Server](\${START_URL})\"}" \
+    -d "{\"flags\": 4, \"content\": \"⛔ **${SERVER_NAME} Offline**\nWorld saved to S3.\${START_LINE}\"}" \
     "\$WEBHOOK"
 fi
 SHUTDOWN
@@ -177,8 +206,7 @@ for i in $(seq 1 60); do
 done
 
 # 9. Update DuckDNS & Post Static Link + Stop Link to Discord
-DUCK_TOKEN=$(aws ssm get-parameter --region "$REGION" --name "/valheim/duckdns_token" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
-STOP_URL="${START_URL}&action=stop"
+DUCK_TOKEN=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/duckdns_token" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
 
 TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
 PUBLIC_IP=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
@@ -190,8 +218,13 @@ else
   CONNECT_LINE="\`${PUBLIC_IP}:2456\`\n\n*("
 fi
 
+STOP_LINE=""
+if [ -n "$START_URL" ]; then
+  STOP_LINE="\n🛑 [Stop Server](${START_URL}&action=stop)"
+fi
+
 if [ -n "$WEBHOOK" ]; then
   curl -s -H "Content-Type: application/json" \
-    -d "{\"flags\": 4, \"content\": \"⚔️ **Valheim Server Online!**\nConnect via Valheim:\n\n${CONNECT_LINE} • Auto-shuts down after ${TOTAL_IDLE} min idle)*\n🛑 [Stop Server](${STOP_URL})\"}" \
+    -d "{\"flags\": 4, \"content\": \"⚔️ **${SERVER_NAME} Online!**\nConnect via Valheim:\n\n${CONNECT_LINE} • Auto-shuts down after ${TOTAL_IDLE} min idle)*${STOP_LINE}\"}" \
     "$WEBHOOK"
 fi
