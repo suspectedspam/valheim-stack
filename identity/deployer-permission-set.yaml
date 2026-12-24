@@ -20,3 +20,7 @@ Resources:
             Effect: Allow
             Action: sts:AssumeRole
             Resource: arn:aws:iam::034362040529:role/cdk-hnb659fds-*-034362040529-us-west-2
+          - Sid: InvokeMonitor
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: arn:aws:lambda:us-west-2:034362040529:function:valheim-monitor
