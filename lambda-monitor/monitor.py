@@ -115,7 +115,7 @@ def check_gamma(now, alerts):
         gamma_exists = False
 
     # A leftover Gamma EIP alerts once an hour until it is released.
-    if not gamma_exists and now.minute < 15:
+    if not gamma_exists and now.minute < WINDOW // 60:
         addrs = ec2.describe_addresses(Filters=[{"Name": "tag:Stage", "Values": ["gamma"]}])["Addresses"]
         ips = [a["PublicIp"] for a in addrs]
         if ips:

@@ -85,16 +85,16 @@ export class ValheimMonitorStack extends cdk.Stack {
         TOPIC_ARN: topic.topicArn,
         WEBHOOK_PARAM,
         PROD_LIMIT_MIN: '360',
-        GAMMA_LIMIT_MIN: '45',
-        GAMMA_STACK_LIMIT_MIN: '60',
-        WINDOW_MIN: '15',
+        GAMMA_LIMIT_MIN: '15',
+        GAMMA_STACK_LIMIT_MIN: '25',
+        WINDOW_MIN: '5',
       },
     });
     topic.grantPublish(fn);
 
     new events.Rule(this, 'MonitorSchedule', {
-      ruleName: 'valheim-monitor-every-15m',
-      schedule: events.Schedule.rate(cdk.Duration.minutes(15)),
+      ruleName: 'valheim-monitor-every-5m',
+      schedule: events.Schedule.rate(cdk.Duration.minutes(5)),
       targets: [new targets.LambdaFunction(fn, { retryAttempts: 2 })],
     });
 
