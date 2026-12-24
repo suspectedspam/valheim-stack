@@ -23,6 +23,8 @@ export interface ValheimConfig {
   useEip: boolean;
   useSpot: boolean;
   ssmPrefix: string;
+  maxRuntimeMinutes?: number;
+  stackTtlMinutes?: number;
 }
 
 export interface ValheimStackProps extends cdk.StackProps {
@@ -48,6 +50,14 @@ export class ValheimStack extends cdk.Stack {
 
     cdk.Tags.of(this).add('Project', 'valheim');
     cdk.Tags.of(this).add('Stage', config.stage);
+    this.tags.setTag('Project', 'valheim');
+    this.tags.setTag('Stage', config.stage);
+    cdk.Tags.of(this).add('max-runtime', String(config.maxRuntimeMinutes ?? 720));
+    if (config.stackTtlMinutes) {
+      const expiresAt = new Date(Date.now() + config.stackTtlMinutes * 60000).toISOString().slice(0, 16) + 'Z';
+      cdk.Tags.of(this).add('expires-at', expiresAt);
+      this.tags.setTag('expires-at', expiresAt);
+    }
 
     // 1. Security Group & Optional Elastic IP (L1)
     const sg = new ec2.CfnSecurityGroup(this, 'ValheimSecurityGroup', {
@@ -88,6 +98,13 @@ export class ValheimStack extends cdk.Stack {
       ],
     });
 
+    ec2Role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: 'ValheimS3LogUpload',
+        actions: ['s3:PutObject'],
+        resources: [`arn:aws:s3:::${config.savesBucket}/logs/${config.stage}/*`],
+      })
+    );
     ec2Role.addToPolicy(
       new iam.PolicyStatement({
         sid: 'ValheimS3SavesAccess',
@@ -148,6 +165,7 @@ export class ValheimStack extends cdk.Stack {
     const userDataRaw = fs
       .readFileSync(path.join(__dirname, '..', 'scripts', 'userdata-baked.sh'), 'utf8')
       .replace(/__REGION__/g, region)
+      .replace(/__STAGE__/g, config.stage)
       .replace(/__BUCKET__/g, config.savesBucket)
       .replace(/__SAVES_PATH__/g, savesPath)
       .replace(/__SSM_PREFIX__/g, config.ssmPrefix)
@@ -156,7 +174,8 @@ export class ValheimStack extends cdk.Stack {
       .replace(/__DUCK_SUBDOMAIN__/g, config.duckSubdomain ?? '')
       .replace(/__EIP_ALLOC_ID__/g, eip ? eip.attrAllocationId : '')
       .replace(/__GRACE_MINUTES__/g, String(config.graceMinutes ?? 5))
-      .replace(/__IDLE_MINUTES__/g, String(config.idleMinutes ?? 5));
+      .replace(/__IDLE_MINUTES__/g, String(config.idleMinutes ?? 5))
+      .replace(/__MAX_RUNTIME_MIN__/g, String(config.maxRuntimeMinutes ?? 720));
 
     const launchTemplate = new ec2.CfnLaunchTemplate(this, 'ValheimLaunchTemplate', {
       launchTemplateName: `valheim-lt${nameSuffix}-cdk`,

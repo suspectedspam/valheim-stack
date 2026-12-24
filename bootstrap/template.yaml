@@ -791,6 +791,17 @@ Resources:
             Condition:
               StringEquals:
                 aws:RequestedRegion: us-west-2
+          - Sid: EipDisassociateValheim
+            Effect: Allow
+            Action: ec2:DisassociateAddress
+            Resource: arn:aws:ec2:us-west-2:034362040529:elastic-ip/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/Project: valheim
+          - Sid: EipDisassociateEni
+            Effect: Allow
+            Action: ec2:DisassociateAddress
+            Resource: arn:aws:ec2:us-west-2:034362040529:network-interface/*
           - Sid: EipReleaseGammaOnly
             Effect: Allow
             Action: ec2:ReleaseAddress

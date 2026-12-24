@@ -9,8 +9,9 @@
   "worldName": "Valhalla",
   "duckSubdomain": "valhalla-homies",
   "graceMinutes": 5,
-  "idleMinutes": 5,
+  "idleMinutes": 10,
   "useEip": true,
   "useSpot": false,
-  "ssmPrefix": "/valheim/prod"
+  "ssmPrefix": "/valheim/prod",
+  "maxRuntimeMinutes": 720
 }
