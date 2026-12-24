@@ -722,6 +722,7 @@ Resources:
         - Ref: ValheimCfnIamPolicy
         - Ref: ValheimCfnLambdaLogsPolicy
         - Ref: ValheimCfnMonitorPolicy
+        - Ref: ValheimCfnDataPolicy
         - arn:aws:iam::034362040529:policy/ValheimImageBuilderCdkPolicy
       RoleName:
         Fn::Sub: cdk-${Qualifier}-cfn-exec-role-${AWS::AccountId}-${AWS::Region}
@@ -895,6 +896,34 @@ Resources:
               - arn:aws:logs:us-west-2:034362040529:log-group:/aws/lambda/valheim-*
               - arn:aws:logs:us-west-2:034362040529:log-group:/aws/lambda/Valheim*
               - arn:aws:logs:us-west-2:034362040529:log-group:/aws/lambda/valheim-*:*
+  ValheimCfnDataPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: valheim-cfn-data
+      Description: CloudFormation manages the valheim saves bucket settings only. No object access, no bucket delete.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SavesBucketRead
+            Effect: Allow
+            Action: s3:Get*
+            Resource: arn:aws:s3:::valheim-saves-034362040529-us-west-2
+          - Sid: SavesBucketList
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: arn:aws:s3:::valheim-saves-034362040529-us-west-2
+          - Sid: SavesBucketSettings
+            Effect: Allow
+            Action:
+              - s3:PutBucketVersioning
+              - s3:PutEncryptionConfiguration
+              - s3:PutBucketPublicAccessBlock
+              - s3:PutBucketOwnershipControls
+              - s3:PutLifecycleConfiguration
+              - s3:PutBucketPolicy
+              - s3:DeleteBucketPolicy
+              - s3:PutBucketTagging
+            Resource: arn:aws:s3:::valheim-saves-034362040529-us-west-2
   ValheimCfnMonitorPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
