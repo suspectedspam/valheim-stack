@@ -50,9 +50,12 @@ export class ValheimStack extends cdk.Stack {
 
     cdk.Tags.of(this).add('Project', 'valheim');
     cdk.Tags.of(this).add('Stage', config.stage);
+    this.tags.setTag('Project', 'valheim');
+    this.tags.setTag('Stage', config.stage);
     if (config.stackTtlMinutes) {
       const expiresAt = new Date(Date.now() + config.stackTtlMinutes * 60000).toISOString().slice(0, 16) + 'Z';
       cdk.Tags.of(this).add('expires-at', expiresAt);
+      this.tags.setTag('expires-at', expiresAt);
     }
 
     // 1. Security Group & Optional Elastic IP (L1)
