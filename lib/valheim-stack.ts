@@ -96,6 +96,13 @@ export class ValheimStack extends cdk.Stack {
 
     ec2Role.addToPolicy(
       new iam.PolicyStatement({
+        sid: 'ValheimS3LogUpload',
+        actions: ['s3:PutObject'],
+        resources: [`arn:aws:s3:::${config.savesBucket}/logs/${config.stage}/*`],
+      })
+    );
+    ec2Role.addToPolicy(
+      new iam.PolicyStatement({
         sid: 'ValheimS3SavesAccess',
         actions: ['s3:ListBucket'],
         resources: [`arn:aws:s3:::${config.savesBucket}`],
@@ -154,6 +161,7 @@ export class ValheimStack extends cdk.Stack {
     const userDataRaw = fs
       .readFileSync(path.join(__dirname, '..', 'scripts', 'userdata-baked.sh'), 'utf8')
       .replace(/__REGION__/g, region)
+      .replace(/__STAGE__/g, config.stage)
       .replace(/__BUCKET__/g, config.savesBucket)
       .replace(/__SAVES_PATH__/g, savesPath)
       .replace(/__SSM_PREFIX__/g, config.ssmPrefix)

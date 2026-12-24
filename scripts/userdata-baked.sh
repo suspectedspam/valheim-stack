@@ -46,6 +46,14 @@ aws s3 sync /home/steam/.config/unity3d/IronGate/Valheim/worlds_local/ "s3://__B
 BACKUP_SCRIPT
 chmod +x /usr/local/bin/valheim-s3-backup.sh
 
+cat <<'LOG_SCRIPT' > /usr/local/bin/valheim-log-upload.sh
+#!/bin/bash
+# Copy this boot's game log to S3 so it survives termination.
+ID=$(cat /var/lib/cloud/data/instance-id 2>/dev/null || echo unknown)
+journalctl -u valheim -b --no-pager -o short-iso | gzip | aws s3 cp - "s3://__BUCKET__/logs/__STAGE__/${ID}.log.gz" --region __REGION__ --only-show-errors || true
+LOG_SCRIPT
+chmod +x /usr/local/bin/valheim-log-upload.sh
+
 cat <<'IDLE_SCRIPT' > /usr/local/bin/valheim-idle-check.py
 #!/usr/bin/env python3
 import os, subprocess, time, urllib.request
@@ -147,6 +155,7 @@ Environment="LD_LIBRARY_PATH=/home/steam/valheim/linux64"
 Environment="SteamAppId=892970"
 ExecStart=/home/steam/valheim/valheim_server.x86_64 -name "${SERVER_NAME}" -port 2456 -world "${WORLD_NAME}" -password "${PASSWORD}" -public 0 -saveinterval 600
 ExecStopPost=/usr/local/bin/valheim-s3-backup.sh
+ExecStopPost=+/usr/local/bin/valheim-log-upload.sh
 Restart=on-failure
 RestartSec=15
 

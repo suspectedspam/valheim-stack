@@ -46,7 +46,7 @@ export class ValheimMonitorStack extends cdk.Stack {
     }));
     role.addToPolicy(new iam.PolicyStatement({
       sid: 'ListStacks',
-      actions: ['cloudformation:DescribeStacks'],
+      actions: ['cloudformation:DescribeStacks', 'cloudformation:ListStacks'],
       resources: ['*'],
     }));
     role.addToPolicy(new iam.PolicyStatement({
