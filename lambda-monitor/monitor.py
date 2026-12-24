@@ -53,12 +53,14 @@ def check_servers(now, alerts):
                 tags = {t["Key"]: t["Value"] for t in i.get("Tags", [])}
                 stage = tags.get("Stage", "unknown")
                 limit = LIMITS.get(stage, LIMITS["gamma"])
+                if stage != "prod" and tags.get("max-runtime", "").isdigit():
+                    limit = max(int(tags["max-runtime"]) * 60 - WINDOW, WINDOW)
                 age = (now - i["LaunchTime"]).total_seconds()
                 if crossed(age, limit):
                     alerts.append((
                         f"Valheim {stage} server up {int(age // 60)} min",
                         f"{tags.get('Name', '?')} ({i['InstanceId']}) launched "
-                        f"{i['LaunchTime']:%Y-%m-%d %H:%M} UTC. Limit is {limit // 60} min.",
+                        f"{i['LaunchTime']:%Y-%m-%d %H:%M} UTC. Alert at {limit // 60} min, hard stop at {tags.get('max-runtime', '?')} min.",
                     ))
 
 
@@ -103,7 +105,15 @@ def check_gamma(now, alerts):
     try:
         stack = cfn.describe_stacks(StackName=GAMMA_STACK)["Stacks"][0]
         age = (now - stack["CreationTime"]).total_seconds()
-        if crossed(age, GAMMA_STACK_LIMIT):
+        due, limit = age, GAMMA_STACK_LIMIT
+        exp = {t["Key"]: t["Value"] for t in stack.get("Tags", [])}.get("expires-at")
+        if exp:
+            try:
+                when = datetime.strptime(exp, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+                due, limit = (now - when).total_seconds() + WINDOW, 0  # one window before expiry
+            except ValueError:
+                pass
+        if crossed(due, limit):
             alerts.append((
                 f"Valheim Gamma stack up {int(age // 60)} min",
                 f"{GAMMA_STACK} is {stack['StackStatus']}, created "

@@ -52,6 +52,7 @@ export class ValheimStack extends cdk.Stack {
     cdk.Tags.of(this).add('Stage', config.stage);
     this.tags.setTag('Project', 'valheim');
     this.tags.setTag('Stage', config.stage);
+    cdk.Tags.of(this).add('max-runtime', String(config.maxRuntimeMinutes ?? 720));
     if (config.stackTtlMinutes) {
       const expiresAt = new Date(Date.now() + config.stackTtlMinutes * 60000).toISOString().slice(0, 16) + 'Z';
       cdk.Tags.of(this).add('expires-at', expiresAt);
