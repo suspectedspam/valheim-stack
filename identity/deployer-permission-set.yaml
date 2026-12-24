@@ -1,0 +1,22 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ValheimCdkDeployer permission set. Root deploys this stack with a change set, never through CDK roles.
+Resources:
+  DeployerPermissionSet:
+    Type: AWS::SSO::PermissionSet
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      InstanceArn: arn:aws:sso:::instance/ssoins-790798eea47998e3
+      Name: ValheimCdkDeployer
+      Description: Read-only console + assume CDK bootstrap roles in us-west-2
+      SessionDuration: PT4H
+      ManagedPolicies:
+        - arn:aws:iam::aws:policy/AWSCloudShellFullAccess
+        - arn:aws:iam::aws:policy/ReadOnlyAccess
+      InlinePolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AssumeCdkBootstrapRoles
+            Effect: Allow
+            Action: sts:AssumeRole
+            Resource: arn:aws:iam::034362040529:role/cdk-hnb659fds-*-034362040529-us-west-2
