@@ -13,7 +13,7 @@ main() {
   git switch -q main && git pull -q && git log --oneline -1
   if [ "$B" != main ]; then
     git branch -D "$B"
-    if git ls-remote --exit-code origin "$B" >/dev/null 2>&1; then git push -q origin --delete "$B"; fi
+    git push -q origin --delete "$B" 2>/dev/null || echo "remote $B already gone"
   fi
   git fetch -q --prune
   if [ -n "${1:-}" ]; then git switch -c "$1"; fi
