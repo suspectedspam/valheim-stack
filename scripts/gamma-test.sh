@@ -20,7 +20,24 @@ if [ -n "$MAX" ] && [ "$MAX" -gt 240 ]; then echo "--max is capped at 240"; exit
 TTL_SET=$TTL; if [ -n "$MAX" ] && [ -z "$TTL" ]; then TTL_SET=$((MAX + 10)); fi
 cd "$(dirname "$0")/.."
 if aws cloudformation describe-stacks --region $R --stack-name $K >/dev/null 2>&1; then echo "GAMMA EXISTS, stopped"; exit 1; fi
+stop_server() {
+  local IDS n URL T
+  IDS=$(aws ec2 describe-instances --region $R --filters Name=tag:Stage,Values=gamma Name=instance-state-name,Values=pending,running,stopping,shutting-down --query 'Reservations[].Instances[].InstanceId' --output text)
+  [ -n "$IDS" ] || return 0
+  echo "Stopping server $IDS..."
+  URL=$(aws cloudformation describe-stacks --region $R --stack-name $K --query "Stacks[0].Outputs[?OutputKey=='LauncherFunctionUrl'].OutputValue" --output text)
+  T=$(aws ssm get-parameter --region $R --name /valheim/gamma/launch_token --with-decryption --query Parameter.Value --output text)
+  curl -s -X POST "${URL}?token=${T}&action=stop" >/dev/null || true
+  for n in $(seq 1 20); do
+    IDS=$(aws ec2 describe-instances --region $R --filters Name=tag:Stage,Values=gamma Name=instance-state-name,Values=pending,running,stopping,shutting-down --query 'Reservations[].Instances[].InstanceId' --output text)
+    [ -z "$IDS" ] && { echo "Server ended"; return 0; }
+    echo "  $(date -u +%H:%M) waiting for server to end"
+    sleep 15
+  done
+  echo "SERVER STILL UP after 5 min: $IDS"; return 1
+}
 cleanup() {
+  stop_server || { echo "Not destroying while a server is up. The monitor deletes Gamma at expiry."; return; }
   echo "Destroying..."
   npx cdk destroy $K --force
   IPS=$(aws ec2 describe-addresses --region $R --filters "Name=tag:Stage,Values=gamma" --query "Addresses[].PublicIp" --output text)
@@ -37,6 +54,7 @@ wait_online() {
   echo "SERVER $ID, waiting for Online..."
   for n in $(seq 1 30); do
     if aws s3 cp "s3://$B/logs/gamma/$ID.online" - 2>/dev/null; then echo "ONLINE after about $((n / 2)) min"; return 0; fi
+    echo "  $(date -u +%H:%M) not online yet"
     sleep 30
   done
   echo "NOT ONLINE after 15 min"; return 1
@@ -49,7 +67,8 @@ f = 'config/gamma.json'; d = json.load(open(f)); m, t = sys.argv[1], sys.argv[2]
 if m: d['maxRuntimeMinutes'] = int(m)
 if t: d['stackTtlMinutes'] = int(t)
 open(f, 'w').write(json.dumps(d, indent=2) + '\n')" "$MAX" "$TTL_SET"
-npx cdk deploy $K --require-approval never; rc=$?
+echo "Deploying $K..."
+npx cdk deploy $K --require-approval never 2>&1 | grep --line-buffered -E "✅|❌|Error|_FAILED"; rc=${PIPESTATUS[0]}
 cp /tmp/gamma.json.bak config/gamma.json
 [ $rc -eq 0 ] || exit 1
 [ $START -eq 1 ] && scripts/start-server.sh gamma
