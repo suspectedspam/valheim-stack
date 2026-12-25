@@ -127,10 +127,7 @@ export class ValheimMonitorStack extends cdk.Stack {
       monitorArnList: [`arn:aws:ce::${this.account}:anomalymonitor/8152fd7f-5ac2-4097-be60-8a5bbcdb9f5e`],
       subscribers: [{ address: email, type: 'EMAIL' }],
       thresholdExpression: JSON.stringify({
-        And: [
-          { Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_ABSOLUTE', Values: ['100.0'], MatchOptions: ['GREATER_THAN_OR_EQUAL'] } },
-          { Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_PERCENTAGE', Values: ['40.0'], MatchOptions: ['GREATER_THAN_OR_EQUAL'] } },
-        ],
+        Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_ABSOLUTE', Values: ['10'], MatchOptions: ['GREATER_THAN_OR_EQUAL'] },
       }),
     });
     anomalySubscription.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
