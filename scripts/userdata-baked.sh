@@ -251,3 +251,8 @@ if [ -n "$WEBHOOK" ]; then
     -d "{\"flags\": 4, \"content\": \"⚔️ **${SERVER_NAME} Online!**\nConnect via Valheim:\n\n${CONNECT_LINE} • Auto-shuts down after ${TOTAL_IDLE} min idle)*${STOP_LINE}\"}" \
     "$WEBHOOK"
 fi
+
+# 10. gamma-test.sh online marker: this boot reached Online. Content is the update result.
+ONLINE_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+ONLINE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $ONLINE_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+echo "update_ok=${UPDATE_OK} tries=${TRY}" | aws s3 cp - "s3://${BUCKET}/logs/__STAGE__/${ONLINE_ID}.online" --region "$REGION" --only-show-errors || true
