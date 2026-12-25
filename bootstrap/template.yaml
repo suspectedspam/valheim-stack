@@ -967,6 +967,19 @@ Resources:
             Resource:
               - arn:aws:imagebuilder:us-west-2:034362040529:*
               - arn:aws:imagebuilder:us-west-2:aws:component/*
+          - Sid: ImageBuilderLogs
+            Effect: Allow
+            Action:
+              - logs:PutRetentionPolicy
+              - logs:DeleteRetentionPolicy
+              - logs:ListTagsForResource
+              - logs:TagResource
+              - logs:UntagResource
+            Resource:
+              - arn:aws:logs:us-west-2:034362040529:log-group:/aws/imagebuilder/valheim-*
+              - arn:aws:logs:us-west-2:034362040529:log-group:/aws/imagebuilder/valheim-*:*
+              - arn:aws:logs:us-west-2:034362040529:log-group:/aws/imagebuilder/pipeline/valheim-*
+              - arn:aws:logs:us-west-2:034362040529:log-group:/aws/imagebuilder/pipeline/valheim-*:*
           - Sid: ImageBuilderServiceLinkedRole
             Effect: Allow
             Action: iam:CreateServiceLinkedRole

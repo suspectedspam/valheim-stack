@@ -24,6 +24,18 @@ Resources:
             Effect: Allow
             Action: lambda:InvokeFunction
             Resource: arn:aws:lambda:us-west-2:034362040529:function:valheim-monitor
+          - Sid: AmiBuild
+            Effect: Allow
+            Action:
+              - imagebuilder:StartImagePipelineExecution
+              - imagebuilder:ListImagePipelineImages
+            Resource: arn:aws:imagebuilder:us-west-2:034362040529:image-pipeline/valheim-ami-pipeline
+          - Sid: AmiBuildStatus
+            Effect: Allow
+            Action:
+              - imagebuilder:GetImage
+              - imagebuilder:CancelImageCreation
+            Resource: arn:aws:imagebuilder:us-west-2:034362040529:image/valheim-server-recipe/*
   DeployerAssignment:
     Type: AWS::SSO::Assignment
     DeletionPolicy: Retain
