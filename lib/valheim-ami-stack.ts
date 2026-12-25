@@ -7,6 +7,10 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 export class ValheimAmiStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
+    cdk.Tags.of(this).add('Project', 'valheim');
+    cdk.Tags.of(this).add('Stage', 'ami');
+    this.tags.setTag('Project', 'valheim');
+    this.tags.setTag('Stage', 'ami');
 
     const region = this.region;
 
@@ -88,6 +92,7 @@ export class ValheimAmiStack extends cdk.Stack {
       instanceProfileName: builderProfile.instanceProfileName!,
       instanceTypes: ['t3a.large'],
       terminateInstanceOnFailure: true,
+      instanceMetadataOptions: { httpTokens: 'required' },
     });
     infraConfig.addDependency(builderProfile);
 
@@ -99,6 +104,7 @@ export class ValheimAmiStack extends cdk.Stack {
           amiDistributionConfiguration: {
             Name: 'valheim-server-{{ imagebuilder:buildDate }}',
             Description: 'Valheim dedicated server pre-baked with SteamCMD and binaries',
+            AmiTags: { Project: 'valheim', Stage: 'ami' },
           },
         },
       ],
@@ -115,12 +121,12 @@ export class ValheimAmiStack extends cdk.Stack {
     // Image Builder writes these on each build. Imported as-is; retention set in code.
     new logs.LogGroup(this, 'ImageBuilderPipelineLogs', {
       logGroupName: '/aws/imagebuilder/pipeline/valheim-ami-pipeline',
-      retention: logs.RetentionDays.INFINITE,
+      retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
     new logs.LogGroup(this, 'ImageBuilderRecipeLogs', {
       logGroupName: '/aws/imagebuilder/valheim-server-recipe',
-      retention: logs.RetentionDays.INFINITE,
+      retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 

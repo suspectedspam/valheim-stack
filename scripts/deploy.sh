@@ -1,6 +1,6 @@
 #!/bin/bash
 # Deployer. Diffs a stack, stops on any replacement or removed resource, then deploys and prints the result.
-# Prod and data ask y/N and refuse uncommitted code. Usage: deploy.sh gamma|prod|monitor|data
+# Prod and data ask y/N and refuse uncommitted code. Usage: deploy.sh gamma|prod|monitor|data|ami
 set -uo pipefail
 R=us-west-2
 case "${1:-}" in
@@ -8,7 +8,8 @@ case "${1:-}" in
   prod)    K=ValheimStack;        SAFE=1;;
   monitor) K=ValheimMonitorStack; SAFE=0;;
   data)    K=ValheimDataStack;    SAFE=1;;
-  *) echo "usage: deploy.sh gamma|prod|monitor|data"; exit 1;;
+  ami)     K=ValheimAmiStack;     SAFE=1;;
+  *) echo "usage: deploy.sh gamma|prod|monitor|data|ami"; exit 1;;
 esac
 cd "$(dirname "$0")/.."
 if [ -n "$(git status --porcelain)" ]; then
