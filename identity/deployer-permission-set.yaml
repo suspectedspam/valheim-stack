@@ -24,3 +24,14 @@ Resources:
             Effect: Allow
             Action: lambda:InvokeFunction
             Resource: arn:aws:lambda:us-west-2:034362040529:function:valheim-monitor
+  DeployerAssignment:
+    Type: AWS::SSO::Assignment
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      InstanceArn: arn:aws:sso:::instance/ssoins-790798eea47998e3
+      PermissionSetArn: !GetAtt DeployerPermissionSet.PermissionSetArn
+      PrincipalType: USER
+      PrincipalId: 8871b310-6011-7078-2d16-f6afee589dbf
+      TargetType: AWS_ACCOUNT
+      TargetId: '034362040529'
