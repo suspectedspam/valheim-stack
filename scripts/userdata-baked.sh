@@ -30,8 +30,19 @@ PASSWORD=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/passwo
 WEBHOOK=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/discord_webhook" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
 START_URL=$(aws ssm get-parameter --region "$REGION" --name "${SSM_PREFIX}/start_url" --with-decryption --query "Parameter.Value" --output text 2>/dev/null || true)
 
-# 2. Quick Valheim patch check (fast when already up to date)
-su - steam -c "/usr/games/steamcmd +force_install_dir /home/steam/valheim +login anonymous +app_update 896660 +quit" || true
+# 2. Valheim update check: 3 tries, success only when steamcmd prints Success. Warns in Discord if all fail.
+UPDATE_OK=0
+for TRY in 1 2 3; do
+  su - steam -c "/usr/games/steamcmd +force_install_dir /home/steam/valheim +login anonymous +app_update 896660 +quit" > /var/log/valheim-update.log 2>&1 || true
+  if grep -q "Success! App '896660'" /var/log/valheim-update.log; then UPDATE_OK=1; break; fi
+  sleep 20
+done
+echo "VALHEIM_UPDATE ok=${UPDATE_OK} tries=${TRY}"
+if [ "$UPDATE_OK" = 0 ] && [ -n "$WEBHOOK" ]; then
+  curl -s -H "Content-Type: application/json" \
+    -d "{\"flags\": 4, \"content\": \"WARNING **${SERVER_NAME}**: Valheim update failed 3 times. Starting on the installed version. Players on a newer game version may not connect.\"}" \
+    "$WEBHOOK" || true
+fi
 
 # 3. Pull latest world saves from S3
 mkdir -p /home/steam/.config/unity3d/IronGate/Valheim/worlds_local
