@@ -722,6 +722,7 @@ Resources:
         - Ref: ValheimCfnIamPolicy
         - Ref: ValheimCfnLambdaLogsPolicy
         - Ref: ValheimCfnMonitorPolicy
+        - Ref: ValheimCfnImageBuilderPolicy
         - Ref: ValheimCfnDataPolicy
         - arn:aws:iam::034362040529:policy/ValheimImageBuilderCdkPolicy
       RoleName:
@@ -924,6 +925,56 @@ Resources:
               - s3:DeleteBucketPolicy
               - s3:PutBucketTagging
             Resource: arn:aws:s3:::valheim-saves-034362040529-us-west-2
+  ValheimCfnImageBuilderPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: valheim-cfn-imagebuilder
+      Description: CloudFormation manages the valheim AMI pipeline in this account and region only.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ImageBuilderManage
+            Effect: Allow
+            Action:
+              - imagebuilder:CreateComponent
+              - imagebuilder:DeleteComponent
+              - imagebuilder:CreateImageRecipe
+              - imagebuilder:DeleteImageRecipe
+              - imagebuilder:CreateInfrastructureConfiguration
+              - imagebuilder:DeleteInfrastructureConfiguration
+              - imagebuilder:UpdateInfrastructureConfiguration
+              - imagebuilder:CreateDistributionConfiguration
+              - imagebuilder:DeleteDistributionConfiguration
+              - imagebuilder:UpdateDistributionConfiguration
+              - imagebuilder:CreateImagePipeline
+              - imagebuilder:DeleteImagePipeline
+              - imagebuilder:UpdateImagePipeline
+              - imagebuilder:TagResource
+              - imagebuilder:UntagResource
+            Resource:
+              - arn:aws:imagebuilder:us-west-2:034362040529:component/*
+              - arn:aws:imagebuilder:us-west-2:034362040529:image-recipe/*
+              - arn:aws:imagebuilder:us-west-2:034362040529:infrastructure-configuration/*
+              - arn:aws:imagebuilder:us-west-2:034362040529:distribution-configuration/*
+              - arn:aws:imagebuilder:us-west-2:034362040529:image-pipeline/*
+          - Sid: ImageBuilderRead
+            Effect: Allow
+            Action:
+              - imagebuilder:GetComponent
+              - imagebuilder:GetImageRecipe
+              - imagebuilder:GetInfrastructureConfiguration
+              - imagebuilder:GetDistributionConfiguration
+              - imagebuilder:GetImagePipeline
+            Resource:
+              - arn:aws:imagebuilder:us-west-2:034362040529:*
+              - arn:aws:imagebuilder:us-west-2:aws:component/*
+          - Sid: ImageBuilderServiceLinkedRole
+            Effect: Allow
+            Action: iam:CreateServiceLinkedRole
+            Resource: arn:aws:iam::034362040529:role/aws-service-role/imagebuilder.amazonaws.com/AWSServiceRoleForImageBuilder
+            Condition:
+              StringEquals:
+                iam:AWSServiceName: imagebuilder.amazonaws.com
   ValheimCfnMonitorPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
