@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as imagebuilder from 'aws-cdk-lib/aws-imagebuilder';
+import * as logs from 'aws-cdk-lib/aws-logs';
 
 export class ValheimAmiStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -109,6 +110,18 @@ export class ValheimAmiStack extends cdk.Stack {
       infrastructureConfigurationArn: infraConfig.attrArn,
       distributionConfigurationArn: distConfig.attrArn,
       status: 'ENABLED',
+    });
+
+    // Image Builder writes these on each build. Imported as-is; retention set in code.
+    new logs.LogGroup(this, 'ImageBuilderPipelineLogs', {
+      logGroupName: '/aws/imagebuilder/pipeline/valheim-ami-pipeline',
+      retention: logs.RetentionDays.INFINITE,
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+    new logs.LogGroup(this, 'ImageBuilderRecipeLogs', {
+      logGroupName: '/aws/imagebuilder/valheim-server-recipe',
+      retention: logs.RetentionDays.INFINITE,
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
     new cdk.CfnOutput(this, 'ImagePipelineArn', {
