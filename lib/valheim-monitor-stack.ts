@@ -10,6 +10,7 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
+import * as ce from 'aws-cdk-lib/aws-ce';
 
 const EMAIL_PARAM = '/valheim/monitor/email';
 const WEBHOOK_PARAM = '/valheim/monitor/discord_webhook';
@@ -17,8 +18,8 @@ const WEBHOOK_PARAM = '/valheim/monitor/discord_webhook';
 export class ValheimMonitorStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
-    cdk.Tags.of(this).add('Project', 'valheim');
-    cdk.Tags.of(this).add('Stage', 'monitor');
+    cdk.Tags.of(this).add('Project', 'valheim', { excludeResourceTypes: ['AWS::CE::AnomalyMonitor', 'AWS::CE::AnomalySubscription'] });
+    cdk.Tags.of(this).add('Stage', 'monitor', { excludeResourceTypes: ['AWS::CE::AnomalyMonitor', 'AWS::CE::AnomalySubscription'] });
 
     const email = ssm.StringParameter.valueForStringParameter(this, EMAIL_PARAM);
 
@@ -111,5 +112,27 @@ export class ValheimMonitorStack extends cdk.Stack {
         { notification: { notificationType: 'FORECASTED', comparisonOperator: 'GREATER_THAN', threshold: 100, thresholdType: 'PERCENTAGE' }, subscribers },
       ],
     });
+      // Cost Anomaly Detection: AWS's default monitor and subscription, imported.
+    // Tags are excluded above because ResourceTags is create-only (a change would replace them).
+    const anomalyMonitor = new ce.CfnAnomalyMonitor(this, 'CostAnomalyMonitor', {
+      monitorName: 'Default-Services-Monitor',
+      monitorType: 'DIMENSIONAL',
+      monitorDimension: 'SERVICE',
+    });
+    anomalyMonitor.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+
+    const anomalySubscription = new ce.CfnAnomalySubscription(this, 'CostAnomalySubscription', {
+      subscriptionName: 'Default-Services-Subscription',
+      frequency: 'DAILY',
+      monitorArnList: [`arn:aws:ce::${this.account}:anomalymonitor/8152fd7f-5ac2-4097-be60-8a5bbcdb9f5e`],
+      subscribers: [{ address: email, type: 'EMAIL' }],
+      thresholdExpression: JSON.stringify({
+        And: [
+          { Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_ABSOLUTE', Values: ['100.0'], MatchOptions: ['GREATER_THAN_OR_EQUAL'] } },
+          { Dimensions: { Key: 'ANOMALY_TOTAL_IMPACT_PERCENTAGE', Values: ['40.0'], MatchOptions: ['GREATER_THAN_OR_EQUAL'] } },
+        ],
+      }),
+    });
+    anomalySubscription.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
   }
 }
