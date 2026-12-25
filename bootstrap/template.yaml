@@ -962,6 +962,17 @@ Resources:
               - events:UntagResource
               - events:ListTagsForResource
             Resource: arn:aws:events:us-west-2:034362040529:rule/valheim-*
+          - Sid: CostAnomalyReadUpdate
+            Effect: Allow
+            Action:
+              - ce:GetAnomalyMonitors
+              - ce:GetAnomalySubscriptions
+              - ce:UpdateAnomalyMonitor
+              - ce:UpdateAnomalySubscription
+              - ce:ListTagsForResource
+            Resource:
+              - arn:aws:ce::034362040529:anomalymonitor/*
+              - arn:aws:ce::034362040529:anomalysubscription/*
           - Sid: MonitorBudget
             Effect: Allow
             Action:
