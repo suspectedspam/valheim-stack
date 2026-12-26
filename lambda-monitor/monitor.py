@@ -168,18 +168,8 @@ def check_gamma(now, alerts):
             ))
 
 
-def scheduled_time(event):
-    # The schedule's own time, so ages land on whole minutes even if a run starts late.
-    if isinstance(event, dict) and isinstance(event.get("time"), str):
-        try:
-            return datetime.strptime(event["time"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except ValueError:
-            pass
-    return datetime.now(timezone.utc)
-
-
 def handler(event, context):
-    now = scheduled_time(event)
+    now = datetime.now(timezone.utc)
     alerts = []
     if isinstance(event, dict) and event.get("test"):
         alerts.append(("Valheim monitor test", f"If you can read this, email and Discord alerts work. Sent {ts(now)}."))
