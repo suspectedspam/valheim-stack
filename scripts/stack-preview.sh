@@ -28,6 +28,11 @@ main() {
     aws cloudformation delete-change-set --region $R --stack-name $S --change-set-name "$N"; exit 1
   fi
   aws cloudformation describe-change-set --region $R --stack-name $S --change-set-name "$N" --query "Changes[].ResourceChange.[Action,LogicalResourceId,Replacement]" --output text
+  local D
+  for D in $(aws cloudformation describe-change-set --region $R --stack-name $S --change-set-name "$N" --query "Changes[?ResourceChange.Replacement=='Conditional'||ResourceChange.Replacement=='True'].ResourceChange.LogicalResourceId" --output text); do
+    echo "DETAIL $D (Dynamic from an unchanged GetAtt is safe; Static is a real change)"
+    aws cloudformation describe-change-set --region $R --stack-name $S --change-set-name "$N" --query "Changes[?ResourceChange.LogicalResourceId=='$D'].ResourceChange.Details[].[Target.Name,Target.RequiresRecreation,Evaluation,ChangeSource,CausingEntity]" --output text | sed 's/^/  /'
+  done
   echo "Apply with: scripts/stack-apply.sh $1 $N"
 }
 main "$@"; exit
