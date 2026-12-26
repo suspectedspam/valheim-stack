@@ -1,13 +1,14 @@
 #!/bin/bash
 # Root only. Builds a change set from the repo template and shows it. Applies nothing.
-# Usage: stack-preview.sh bootstrap|identity [--import LOGICAL_ID 'IDENTIFIER_JSON']
+# Usage: stack-preview.sh bootstrap|identity|ci [--import LOGICAL_ID 'IDENTIFIER_JSON']
 set -euo pipefail
 main() {
   local R=us-west-2 S F L="" J=""
   case "${1:-}" in
     bootstrap) S=CDKToolkit;      F=bootstrap/template.yaml;;
     identity)  S=ValheimIdentity; F=identity/deployer-permission-set.yaml;;
-    *) echo "usage: stack-preview.sh bootstrap|identity [--import LOGICAL_ID 'IDENTIFIER_JSON']"; exit 1;;
+    ci)        S=ValheimCi;       F=ci/github-oidc.yaml;;
+    *) echo "usage: stack-preview.sh bootstrap|identity|ci [--import LOGICAL_ID 'IDENTIFIER_JSON']"; exit 1;;
   esac
   if [ "${2:-}" = --import ]; then L=${3:?--import needs LOGICAL_ID}; J=${4:?--import needs IDENTIFIER_JSON}; fi
   [[ $(aws sts get-caller-identity --query Arn --output text) == *:root ]] || { echo "NOT ROOT, stopped"; exit 1; }
@@ -20,7 +21,12 @@ main() {
     X=(--change-set-type IMPORT --resources-to-import "$(python3 -c 'import json,sys;print(json.dumps([{"ResourceType":sys.argv[1],"LogicalResourceId":sys.argv[2],"ResourceIdentifier":json.loads(sys.argv[3])}]))' "$T" "$L" "$J")")
     N="$1-import-$(date -u +%Y%m%d-%H%M%S)"
   fi
-  local K A=(); K=$(aws cloudformation describe-stacks --region $R --stack-name $S --query "Stacks[0].Parameters[].ParameterKey" --output text)
+  local K="" A=()
+  if aws cloudformation describe-stacks --region $R --stack-name $S >/dev/null 2>&1; then
+    K=$(aws cloudformation describe-stacks --region $R --stack-name $S --query "Stacks[0].Parameters[].ParameterKey" --output text)
+  elif [ -z "$L" ]; then
+    X=(--change-set-type CREATE); echo "NEW STACK $S"
+  fi
   if [ -n "$K" ] && [ "$K" != None ]; then A=(--parameters); for k in $K; do A+=("ParameterKey=$k,UsePreviousValue=true"); done; fi
   aws cloudformation create-change-set --region $R --stack-name $S --change-set-name "$N" --template-body "file://$F" --capabilities CAPABILITY_NAMED_IAM "${A[@]}" "${X[@]}" --query Id --output text >/dev/null
   if ! aws cloudformation wait change-set-create-complete --region $R --stack-name $S --change-set-name "$N" 2>/dev/null; then

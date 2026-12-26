@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: GitHub Actions OIDC for valheim-stack. Root deploys this stack with a change set, never through CDK roles.
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+      Tags:
+        - Key: Project
+          Value: valheim
+        - Key: Stage
+          Value: ci
+  CiCheckRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ci-valheim-check
+      Description: PR checks for suspectedspam/valheim-stack. Read-only, via the CDK lookup role.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub:
+                  - repo:suspectedspam@54652323/valheim-stack@1503895893:pull_request
+                  - repo:suspectedspam/valheim-stack:pull_request
+      Policies:
+        - PolicyName: assume-cdk-lookup-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AssumeCdkLookupRole
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: arn:aws:iam::034362040529:role/cdk-hnb659fds-lookup-role-034362040529-us-west-2
+      Tags:
+        - Key: Project
+          Value: valheim
+        - Key: Stage
+          Value: ci
+Outputs:
+  CiCheckRoleArn:
+    Value: !GetAtt CiCheckRole.Arn
