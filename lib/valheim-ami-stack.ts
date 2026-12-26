@@ -94,7 +94,7 @@ export class ValheimAmiStack extends cdk.Stack {
       terminateInstanceOnFailure: true,
       instanceMetadataOptions: { httpTokens: 'required' },
     });
-    infraConfig.addDependency(builderProfile);
+    infraConfig.addResourceDependency(builderProfile);
 
     const distConfig = new imagebuilder.CfnDistributionConfiguration(this, 'ValheimBuilderDist', {
       name: 'valheim-builder-dist',
