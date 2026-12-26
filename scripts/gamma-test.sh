@@ -39,7 +39,7 @@ stop_server() {
 cleanup() {
   stop_server || { echo "Not destroying while a server is up. The monitor deletes Gamma at expiry."; return; }
   echo "Destroying..."
-  npx cdk destroy $K --force
+  npx cdk destroy $K --force 2>&1 | grep --line-buffered -E "destroyed|_FAILED|Error"
   IPS=$(aws ec2 describe-addresses --region $R --filters "Name=tag:Stage,Values=gamma" --query "Addresses[].PublicIp" --output text)
   if [ -z "$IPS" ]; then echo CLEAN; else echo "LEFTOVER EIP: $IPS"; fi
 }
@@ -53,7 +53,9 @@ wait_online() {
   [ -n "$ID" ] && [ "$ID" != None ] || { echo "NO SERVER STARTED"; return 1; }
   echo "SERVER $ID, waiting for Online..."
   for n in $(seq 1 30); do
-    if aws s3 cp "s3://$B/logs/gamma/$ID.online" - 2>/dev/null; then echo "ONLINE after about $((n / 2)) min"; return 0; fi
+    local M; M=$(aws s3 cp "s3://$B/logs/gamma/$ID.online" - 2>/dev/null) && {
+      echo "$M"; echo "ONLINE after about $((n / 2)) min"
+      case "$M" in *update_ok=1*) return 0;; *) echo "UPDATE FAILED on boot"; return 1;; esac; }
     echo "  $(date -u +%H:%M) not online yet"
     sleep 30
   done
@@ -72,6 +74,15 @@ npx cdk deploy $K --require-approval never 2>&1 | grep --line-buffered -E "âœ…|â
 cp /tmp/gamma.json.bak config/gamma.json
 [ $rc -eq 0 ] || exit 1
 [ $START -eq 1 ] && scripts/start-server.sh gamma
+if [ -n "$MAX" ] && [ $START -eq 1 ]; then
+  TAG=""
+  for n in $(seq 1 12); do
+    TAG=$(aws ec2 describe-instances --region $R --filters Name=tag:Stage,Values=gamma Name=instance-state-name,Values=pending,running --query "Reservations[0].Instances[0].Tags[?Key=='max-runtime'].Value|[0]" --output text)
+    [ -n "$TAG" ] && [ "$TAG" != None ] && break
+    sleep 10
+  done
+  if [ "$TAG" = "$MAX" ]; then echo "TAG OK max-runtime=$TAG"; else echo "TAG WRONG max-runtime=$TAG, expected $MAX"; fi
+fi
 OK=0
 if [ -n "$TTL" ]; then scripts/gamma-watch.sh
 elif [ $HOLD -eq 1 ]; then read -rp "Press Enter to destroy Gamma " _
