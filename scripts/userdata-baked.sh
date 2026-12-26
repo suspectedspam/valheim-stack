@@ -69,8 +69,8 @@ cat <<'IDLE_SCRIPT' > /usr/local/bin/valheim-idle-check.py
 #!/usr/bin/env python3
 import os, subprocess, time, urllib.request
 
-IDLE_LIMIT_MIN = 5
-GRACE_PERIOD_SEC = 5 * 60
+IDLE_LIMIT_MIN = __IDLE_MINUTES__
+GRACE_PERIOD_SEC = __GRACE_MINUTES__ * 60
 MAX_RUNTIME_SEC = 12 * 3600
 ACTIVE_PKTS_PER_MIN = 500
 STATE_FILE = "/tmp/valheim_idle_state"

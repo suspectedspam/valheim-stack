@@ -151,7 +151,11 @@ export class ValheimStack extends cdk.Stack {
         new iam.PolicyStatement({
           sid: 'ValheimAssociateEip',
           actions: ['ec2:AssociateAddress'],
-          resources: ['*'],
+          resources: [
+            `arn:aws:ec2:${region}:${account}:elastic-ip/${eip!.attrAllocationId}`,
+            `arn:aws:ec2:${region}:${account}:instance/*`,
+            `arn:aws:ec2:${region}:${account}:network-interface/*`,
+          ],
         })
       );
     }
@@ -186,6 +190,13 @@ export class ValheimStack extends cdk.Stack {
         iamInstanceProfile: { arn: instanceProfile.attrArn },
         userData: cdk.Fn.base64(userDataRaw),
         instanceInitiatedShutdownBehavior: 'terminate',
+        metadataOptions: { httpTokens: 'required', httpEndpoint: 'enabled' },
+        blockDeviceMappings: [
+          {
+            deviceName: '/dev/sda1',
+            ebs: { encrypted: true, volumeType: 'gp3', volumeSize: 20, deleteOnTermination: true },
+          },
+        ],
         ...(config.useSpot ? { instanceMarketOptions: { marketType: 'spot' } } : {}),
         tagSpecifications: [
           {
@@ -210,13 +221,29 @@ export class ValheimStack extends cdk.Stack {
       ],
     });
 
-    lambdaRole.addToPolicy(
-      new iam.PolicyStatement({
-        sid: 'ValheimLambdaEc2Control',
-        actions: ['ec2:RunInstances', 'ec2:DescribeInstances', 'ec2:CreateTags'],
-        resources: ['*'],
-      })
-    );
+    lambdaRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'ValheimLambdaDescribe',
+      actions: ['ec2:DescribeInstances'],
+      resources: ['*'],
+    }));
+    lambdaRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'ValheimLambdaRunFromTemplate',
+      actions: ['ec2:RunInstances'],
+      resources: ['*'],
+      conditions: { ArnLike: { 'ec2:LaunchTemplate': `arn:aws:ec2:${region}:${account}:launch-template/${launchTemplate.ref}` } },
+    }));
+    lambdaRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'ValheimLambdaTagOnLaunch',
+      actions: ['ec2:CreateTags'],
+      resources: [`arn:aws:ec2:${region}:${account}:instance/*`],
+      conditions: { StringEquals: { 'ec2:CreateAction': 'RunInstances' } },
+    }));
+    lambdaRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'ValheimLambdaEbsEncryption',
+      actions: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKeyWithoutPlaintext', 'kms:ReEncrypt*'],
+      resources: [`arn:aws:kms:${region}:${account}:key/*`],
+      conditions: { StringEquals: { 'kms:ViaService': `ec2.${region}.amazonaws.com` } },
+    }));
     lambdaRole.addToPolicy(
       new iam.PolicyStatement({
         sid: 'ValheimLambdaTerminateTagged',
@@ -285,7 +312,7 @@ export class ValheimStack extends cdk.Stack {
         },
       },
     });
-    fn.addDependency(logGroup);
+    fn.addResourceDependency(logGroup);
 
     const fnUrl = new lambda.CfnUrl(this, 'ValheimLauncherUrl', {
       targetFunctionArn: fn.attrArn,
