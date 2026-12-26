@@ -8,3 +8,5 @@ node_modules
 cdk.out
 config.local.json
 lambda/__pycache__/
+__pycache__/
+*.pyc

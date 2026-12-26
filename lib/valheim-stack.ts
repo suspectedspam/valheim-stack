@@ -194,6 +194,7 @@ export class ValheimStack extends cdk.Stack {
               { key: 'Name', value: instanceNameTag },
               { key: 'Project', value: 'valheim' },
               { key: 'Stage', value: config.stage },
+              { key: 'max-runtime', value: String(config.maxRuntimeMinutes ?? 720) },
             ],
           },
         ],
